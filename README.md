@@ -17,6 +17,16 @@
 - **Sidecar mode**, for the desk. One click and the iPad becomes the Mac's only screen over Sidecar, wireless or by cable. Both monitors go dark, and every window, menu and dialog lands on the iPad.
 - **Remote mode**, for when I'm away. The Mac gets a virtual display shaped exactly like the iPad and the physical monitors switch off, so RustDesk on the iPad shows a sharp, full-screen Mac instead of a tiny letterboxed ultrawide.
 
+The installer puts three buttons in the Dock:
+
+<table align="center">
+  <tr>
+    <td align="center" width="200"><img src="docs/assets/icon-sidecar.png" width="96" alt="iPad Sidecar icon"><br><b>iPad Sidecar</b><br><sub>the iPad as the only screen</sub></td>
+    <td align="center" width="200"><img src="docs/assets/icon-remote.png" width="96" alt="iPad Remote icon"><br><b>iPad Remote</b><br><sub>an iPad-sized Mac over RustDesk</sub></td>
+    <td align="center" width="200"><img src="docs/assets/icon-normal.png" width="96" alt="Layar Normal icon"><br><b>Layar Normal</b><br><sub>the monitors back as they were</sub></td>
+  </tr>
+</table>
+
 Click **Layar Normal** ("normal display") or press ⌃⌥⌘N and the monitors come back where they were. Switching displays is the easy part. Most of the code makes sure the Mac never ends up without a working screen, whatever happens: the daemon crashes or hangs, the Mac locks, the iPad drops off, the power goes out, or a macOS update removes a private API.
 
 <picture>

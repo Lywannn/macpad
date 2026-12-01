@@ -32,6 +32,33 @@ act() {
   if [ "${DRY}" -eq 1 ]; then echo "[dry-run] $*"; else "$@"; fi
 }
 
+# 0. Preflight: what a fresh Mac needs before anything is built or touched. Every problem is listed with its fix.
+preflight() {
+  local fail=0 major swift_line swift_major
+  if [ "$(uname -m)" != "arm64" ]; then
+    echo "install: needs an Apple Silicon Mac (this one is $(uname -m))." >&2; fail=1
+  fi
+  major="$(sw_vers -productVersion | cut -d. -f1)"
+  if [ "${major}" -lt 14 ]; then
+    echo "install: needs macOS 14 or later (this one runs $(sw_vers -productVersion))." >&2; fail=1
+  fi
+  # /usr/bin/swift exists even without the tools (it only offers to install them), so ask xcode-select first.
+  if ! xcode-select -p >/dev/null 2>&1; then
+    echo "install: needs the Command Line Tools. Install them with: xcode-select --install" >&2; fail=1
+  else
+    swift_line="$(swift --version 2>/dev/null | grep -o 'Swift version [0-9][0-9.]*' | head -1)"
+    swift_major="$(printf '%s' "${swift_line}" | sed -e 's/Swift version \([0-9]*\).*/\1/')"
+    if [ -z "${swift_major}" ] || [ "${swift_major}" -lt 6 ]; then
+      echo "install: needs Swift 6 or later (found: ${swift_line:-none}). Update the Command Line Tools in" \
+        "System Settings > General > Software Update, or reinstall them with: xcode-select --install" >&2
+      fail=1
+    fi
+  fi
+  [ "${fail}" -eq 0 ] || exit 1
+  say "preflight ok: Apple Silicon, macOS $(sw_vers -productVersion), ${swift_line}"
+}
+preflight
+
 # 1. Refuse unless the installed instance (if any) is in the Normal phase. Repeated right before the bootout.
 check_phase() {
   [ -x "${CLI}" ] || { say "no installed binary, skipping the phase check"; return 0; }

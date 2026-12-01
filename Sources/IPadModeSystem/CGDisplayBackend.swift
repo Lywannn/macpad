@@ -39,6 +39,7 @@ extension DisplayBackendError: CustomStringConvertible {
         let active = Set(try Self.idList(CGGetActiveDisplayList))
         // Online displays the private list somehow missed must still be reported.
         for d in online where !ids.contains(d) { ids.append(d) }
+        ids.removeAll { DisplayClassifier.isPhantom(vendor: CGDisplayVendorNumber($0)) }
         let onlineSet = Set(online)
         let main = CGMainDisplayID()
         return ids.map { id in

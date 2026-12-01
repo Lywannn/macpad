@@ -3,7 +3,7 @@ import Foundation
 /// What the CLI asks the daemon (spec: one JSON line per request over the Unix socket).
 public enum IPCRequest: Codable, Equatable, Sendable {
     case remote(confirmSeconds: Int?)
-    case sidecar
+    case sidecar(confirmSeconds: Int?)
     case normal
     case status
     case resolution(String)

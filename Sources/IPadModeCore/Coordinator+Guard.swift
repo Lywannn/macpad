@@ -92,6 +92,10 @@ extension Coordinator {
     /// A-3: once the monitors are off, the mode of the only display is never changed. That it left the configured
     /// resolution is only recorded, once per mode.
     private func recordResolutionDrift(in displays: [DisplayInfo]) {
+        switch state.phase {
+        case .confirming(.remote), .active(.remote): break
+        default: return   // the Sidecar display's modes are the iPad's
+        }
         let wanted = remoteResolution.remoteMode
         guard !driftRecorded, let target = displays.first(where: { $0.id == state.target }),
               let mode = target.mode, !mode.isSameMode(as: wanted) else { return }

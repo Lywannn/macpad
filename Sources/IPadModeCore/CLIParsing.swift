@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Command: Equatable, Sendable {
-    case daemon, watchdog, vdisplay([String]), remote(confirmSeconds: Int?), sidecar, normal
+    case daemon, watchdog, vdisplay([String]), remote(confirmSeconds: Int?), sidecar(confirmSeconds: Int?), normal
     case status(json: Bool, offline: Bool), doctor, resolution(String), logs, disable, enable
 }
 
@@ -22,13 +22,16 @@ public enum ExitCode: Int32 {
 public enum CLIParsing {
     public static let confirmSecondsRange = 0...600
 
-    /// How long the CLI waits for the daemon's answer to `request` (R18): 15 s, but 30 s for a way back to Normal
-    /// (B-9), whose worst case is longer: the 1 s settle (R79), the 10 s wake window (A-2), the 2 s main check (B-8),
-    /// and the virtual display's stop (SIGTERM, 2 s, SIGKILL, 1 s, then up to 3 s for the display to go).
+    /// How long the CLI waits for the daemon's answer to `request` (R18): 15 s, but 40 s for a way back to Normal
+    /// (B-9), whose worst case is longer: the 1 s settle (R79), the end of an exclusive Sidecar session (5 s), the 10 s
+    /// wake window (A-2), the 2 s main check (B-8), the virtual display's stop (SIGTERM, 2 s, SIGKILL, 1 s, then up to
+    /// 3 s for the display to go) or the iPad coming back as an extra display (8 s). Sidecar mode waits up to 90 s: three
+    /// tries to connect of up to 10 s each, 9 s between them, and the waits around them (Coordinator+Sidecar).
     public static func socketTimeout(for request: IPCRequest) -> Duration {
         switch request {
-        case .normal, .shutdownForDisable: .seconds(30)
-        case .remote, .sidecar, .status, .resolution: .seconds(15)
+        case .normal, .shutdownForDisable: .seconds(40)
+        case .sidecar: .seconds(90)
+        case .remote, .status, .resolution: .seconds(15)
         }
     }
 
@@ -45,18 +48,22 @@ public enum CLIParsing {
         case "vdisplay": return .success(.vdisplay(rest))
         case "daemon": return rest.isEmpty ? .success(.daemon) : usage
         case "watchdog": return rest.isEmpty ? .success(.watchdog) : usage
-        case "sidecar": return rest.isEmpty ? .success(.sidecar) : usage
         case "normal": return rest.isEmpty ? .success(.normal) : usage
         case "doctor": return rest.isEmpty ? .success(.doctor) : usage
         case "logs": return rest.isEmpty ? .success(.logs) : usage
         case "disable": return rest.isEmpty ? .success(.disable) : usage
         case "enable": return rest.isEmpty ? .success(.enable) : usage
         case "resolution": return rest.count == 1 ? .success(.resolution(rest[0])) : usage
-        case "remote":
-            if rest.isEmpty { return .success(.remote(confirmSeconds: nil)) }
-            guard rest.count == 2, rest[0] == "--confirm-seconds", rest[1].allSatisfy({ $0.isASCII && $0.isNumber }),
-                  let n = Int(rest[1]), confirmSecondsRange.contains(n) else { return usage }
-            return .success(.remote(confirmSeconds: n))
+        case "remote", "sidecar":
+            let seconds: Int?
+            if rest.isEmpty {
+                seconds = nil
+            } else {
+                guard rest.count == 2, rest[0] == "--confirm-seconds", rest[1].allSatisfy({ $0.isASCII && $0.isNumber }),
+                      let n = Int(rest[1]), confirmSecondsRange.contains(n) else { return usage }
+                seconds = n
+            }
+            return .success(name == "remote" ? .remote(confirmSeconds: seconds) : .sidecar(confirmSeconds: seconds))
         case "status":
             var json = false, offline = false
             for flag in rest {

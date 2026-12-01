@@ -25,8 +25,12 @@ public enum IPCRouter {
             if wasNormal, result == .ok(Messages.backToNormal) { notifier.notice(Messages.backToNormal) }
             return IPCResponse(result: result)
 
-        case .sidecar:
-            return IPCResponse(result: .refused(.unsupported, Messages.sidecarUnsupported))
+        case .sidecar(let seconds):
+            guard coordinator.state.phase != .active(.sidecar) else {
+                notifier.notice(Messages.sidecarAlreadyActive)
+                return IPCResponse(result: .ok(Messages.sidecarAlreadyActive))
+            }
+            return IPCResponse(result: showingRefusal(await coordinator.enterSidecar(confirmSeconds: seconds), notifier))
 
         case .status:
             return IPCResponse(result: .ok(""), state: coordinator.state, displays: try? listDisplays())

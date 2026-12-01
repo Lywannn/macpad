@@ -46,6 +46,10 @@ public func runDoctor(paths: Paths) -> DoctorReport {
                               ("displayList", api.displayList), ("displayInfo", api.displayInfo)] {
         add(available ? .ok : .failure, Messages.doctorAPI(name, available: available))
     }
+    // Critical for Sidecar mode (§7.13). Only resolved, never messaged: over SSH the Sidecar agent of the GUI session
+    // may not answer.
+    let sidecar = PrivateAPI.sidecarAvailable
+    add(sidecar ? .ok : .failure, Messages.doctorSidecarAPI(available: sidecar))
 
     // Agents loaded.
     for label in [Agents.daemonLabel, Agents.watchdogLabel] {

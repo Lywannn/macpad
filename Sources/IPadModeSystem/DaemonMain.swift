@@ -85,7 +85,7 @@ import IPadModeCore
             backend: backend, virtualHost: host, lock: lock, confirmer: ConfirmPanel(), notifier: notices,
             events: events, store: FileStateStore(url: paths.state), clock: clock, config: config,
             capabilities: Capabilities(privateAPIs: PrivateAPI.allAvailable), scope: IPadModeDefaults.configScope,
-            settleDelay: IPadModeDefaults.settleDelay)
+            settleDelay: IPadModeDefaults.settleDelay, sidecar: SidecarCoreController())
         self.paths = paths; self.events = events; self.heartbeat = heartbeat; self.backend = backend
         self.host = host; self.notices = notices; self.lock = lock; self.lockEvents = lockEvents
         self.coordinator = coordinator

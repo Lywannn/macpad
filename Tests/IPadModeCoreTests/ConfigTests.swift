@@ -55,6 +55,10 @@ private func loadJSON(_ s: String) -> (config: Config, warnings: [String]) {
     let sidecar = loadJSON(#"{"sidecar":{"confirmSeconds":-1}}"#)
     #expect(sidecar.config.sidecar.confirmSeconds == 20)
     #expect(sidecar.warnings.count == 1)
+    let transport = loadJSON(#"{"sidecar":{"transport":"usb"}}"#)
+    #expect(transport.config.sidecar.transport == "auto")
+    #expect(transport.warnings.count == 1)
+    #expect(loadJSON(#"{"sidecar":{"transport":"wired"}}"#).warnings.isEmpty)
     let zero = loadJSON(#"{"remote":{"confirmSeconds":0},"sidecar":{"confirmSeconds":0}}"#)   // 0: no confirmation
     #expect(zero.config.remote.confirmSeconds == 0 && zero.config.sidecar.confirmSeconds == 0)
     #expect(zero.warnings.isEmpty)

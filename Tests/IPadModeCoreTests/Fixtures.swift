@@ -26,6 +26,22 @@ enum Fixtures {
         mode: DisplayMode(widthPoints: 1180, heightPoints: 820, widthPixels: 2360, heightPixels: 1640, refreshHz: 60),
         mirrorOf: nil)
 
+    static let iPad = SidecarDevice(id: "C68E1C0D-F026-4543-8C71-61AC6F39285E", name: "iPad", model: "iPad13,16")
+
+    /// The Sidecar display of one session (SP5/SP6): an exclusive session starts at 1x, main at (0,0); a plain one at
+    /// the iPad's HiDPI default.
+    static func sidecarDisplay(_ id: DisplayID, exclusive: Bool) -> DisplayInfo {
+        DisplayInfo(
+            id: id, uuid: "UUID-SIDECAR", vendor: 0x6161706C, model: 0x69506164, serial: 0,
+            location: nil, name: "Sidecar Display", kind: .sidecar,
+            isOnline: true, isActive: true, isMain: exclusive,
+            origin: Point(x: 0, y: 0),
+            mode: exclusive
+                ? DisplayMode(widthPoints: 2746, heightPoints: 1908, widthPixels: 2746, heightPixels: 1908, refreshHz: 60)
+                : DisplayMode(widthPoints: 1321, heightPoints: 918, widthPixels: 2642, heightPixels: 1836, refreshHz: 60),
+            mirrorOf: nil)
+    }
+
     /// `d` as a disabled monitor lists: offline, inactive, not main, and without a mode (B2).
     static func off(_ d: DisplayInfo) -> DisplayInfo {
         var x = d

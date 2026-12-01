@@ -96,12 +96,29 @@ struct IPCRouterTests {
 
     // MARK: Sidecar and status
 
-    @Test func sidecarIsUnsupported() async {
+    @Test func sidecarEntersSidecarMode() async {
         let rig = CoordinatorRig()
-        let response = await respond(.sidecar, rig)
-        #expect(response == IPCResponse(result: .refused(.unsupported, Messages.sidecarUnsupported)))
-        #expect(rig.notifier.notices.isEmpty)
-        #expect(rig.backend.calls.isEmpty && rig.backend.listCount == 0)
+        let response = await respond(.sidecar(confirmSeconds: 0), rig)
+        #expect(response == IPCResponse(result: .ok(Messages.sidecarEntered(seconds: 0))))
+        #expect(rig.coordinator.state.phase == .active(.sidecar))
+    }
+
+    @Test func sidecarAlreadyActiveIsAnsweredWithoutAction() async {
+        let rig = await CoordinatorRig.inSidecar()
+        let calls = rig.backend.calls
+        let response = await respond(.sidecar(confirmSeconds: nil), rig)
+        #expect(response == IPCResponse(result: .ok(Messages.sidecarAlreadyActive)))
+        #expect(rig.notifier.notices.last == Messages.sidecarAlreadyActive)
+        #expect(rig.backend.calls == calls)
+    }
+
+    @Test func sidecarRefusalIsShown() async {
+        let rig = CoordinatorRig()
+        rig.sidecar.devices = []
+        let response = await respond(.sidecar(confirmSeconds: nil), rig)
+        #expect(response == IPCResponse(result: .refused(.noIPad, Messages.iPadNotVisible)))
+        #expect(rig.notifier.notices == [Messages.iPadNotVisible])
+        #expect(rig.backend.calls.isEmpty)
     }
 
     @Test func statusReportsTheStateAndTheDisplays() async {
@@ -205,7 +222,7 @@ struct IPCRouterTests {
     @Test func everyRequestIsRecordedByItsCaseNameOnly() async {
         let rig = CoordinatorRig()
         let requests: [(IPCRequest, String)] = [
-            (.status, "status"), (.sidecar, "sidecar"), (.resolution("bogus"), "resolution"),
+            (.status, "status"), (.sidecar(confirmSeconds: nil), "sidecar"), (.resolution("bogus"), "resolution"),
             (.normal, "normal"), (.remote(confirmSeconds: 0), "remote"), (.shutdownForDisable, "shutdownForDisable"),
         ]
         for (request, _) in requests { _ = await respond(request, rig) }

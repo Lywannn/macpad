@@ -31,7 +31,12 @@ struct CLIParsingTests {
     }
 
     @Test func simpleCommands() {
-        #expect(ok(["sidecar"]) == .sidecar)
+        #expect(ok(["sidecar"]) == .sidecar(confirmSeconds: nil))
+        #expect(ok(["sidecar", "--confirm-seconds", "0"]) == .sidecar(confirmSeconds: 0))
+        #expect(ok(["sidecar", "--confirm-seconds", "120"]) == .sidecar(confirmSeconds: 120))
+        #expect(isUsageError(["sidecar", "--confirm-seconds", "601"]))
+        #expect(isUsageError(["sidecar", "--confirm-seconds"]))
+        #expect(isUsageError(["sidecar", "now"]))
         #expect(ok(["normal"]) == .normal)
         #expect(ok(["doctor"]) == .doctor)
         #expect(ok(["logs"]) == .logs)
@@ -67,14 +72,16 @@ struct CLIParsingTests {
     }
 
     @Test func socketTimeouts() {
-        // B-9: the way back can take longer than 15 s (settle, a 10 s wake window, the main check, the stop).
-        #expect(CLIParsing.socketTimeout(for: .normal) == .seconds(30))
-        #expect(CLIParsing.socketTimeout(for: .shutdownForDisable) == .seconds(30))
+        // B-9: the way back can take longer than 15 s (settle, the end of a Sidecar session, a 10 s wake window, the
+        // main check, the stop or the iPad back as an extra display).
+        #expect(CLIParsing.socketTimeout(for: .normal) == .seconds(40))
+        #expect(CLIParsing.socketTimeout(for: .shutdownForDisable) == .seconds(40))
+        // Sidecar mode: three tries to connect and the waits around them.
+        #expect(CLIParsing.socketTimeout(for: .sidecar(confirmSeconds: nil)) == .seconds(90))
         // R18: everything else keeps 15 s.
         #expect(CLIParsing.socketTimeout(for: .remote(confirmSeconds: nil)) == .seconds(15))
         #expect(CLIParsing.socketTimeout(for: .status) == .seconds(15))
         #expect(CLIParsing.socketTimeout(for: .resolution("1180x820")) == .seconds(15))
-        #expect(CLIParsing.socketTimeout(for: .sidecar) == .seconds(15))
     }
 
     @Test func exitCodes() {

@@ -357,3 +357,21 @@ private func online(_ d: DisplayInfo) -> DisplayInfo { var x = d; x.isOnline = t
     let waking = input(nil, alive: false, displays: [active(1), disabled(3)])
     #expect(p.evaluate(waking, now: .seconds(2)) == .none)   // 3 does: it is waking
 }
+
+/// Gate S: rule C is Remote's. A Sidecar display reads inactive while the Mac's display sleeps (SP6), and enabling a
+/// monitor does nothing while the exclusive session holds it off; the other rules still apply.
+@Test func sidecarModeIsNotWatchedByRuleC() {
+    var side = Fixtures.p24
+    side.id = DisplayID(raw: 77); side.kind = .sidecar; side.isActive = false   // asleep
+    var p = running()
+    let asleep = input(state(.active(.sidecar), target: side.id), displays: [side, disabled(1), disabled(3)])
+    for t in 0...20 { #expect(p.evaluate(asleep, now: .seconds(t)) == .none) }
+    let dead = input(state(.active(.sidecar), target: side.id), alive: false, displays: [side, disabled(1)])
+    #expect(p.evaluate(dead, now: .seconds(21)) == .restoreMonitors(killDaemon: false))
+    #expect(p.lastReason == "daemonDead")
+    // In Normal too, a sleeping Sidecar display is a display (rule A); once it is gone, nothing is left.
+    var q = running()
+    #expect(q.evaluate(input(state(.normal), displays: [side, disabled(1)]), now: .zero) == .none)
+    #expect(q.evaluate(input(state(.normal), displays: [disabled(1)]), now: .seconds(1)) == .restoreMonitors(killDaemon: false))
+    #expect(q.lastReason == "noActiveDisplay")
+}

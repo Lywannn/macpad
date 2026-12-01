@@ -10,6 +10,11 @@ public enum PrivateAPI {
         return IPMGetPrivateAPIStatus()
     }
 
+    /// SidecarCore and every selector the Sidecar shim sends. False when IPADMODE_SIMULATE_MISSING_API=1.
+    public static var sidecarAvailable: Bool {
+        ProcessInfo.processInfo.environment["IPADMODE_SIMULATE_MISSING_API"] != "1" && IPMSidecarAvailable()
+    }
+
     public static var allAvailable: Bool {
         let s = status
         return s.virtualDisplay && s.configureEnabled && s.displayList && s.displayInfo

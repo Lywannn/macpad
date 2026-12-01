@@ -128,6 +128,10 @@ public enum ConfigLoader {
             warnings.append("sidecar.confirmSeconds \(config.sidecar.confirmSeconds) tidak boleh negatif; memakai \(fallback).")
             config.sidecar.confirmSeconds = fallback
         }
+        if !["auto", "wired", "wireless"].contains(config.sidecar.transport) {
+            warnings.append("sidecar.transport \"\(config.sidecar.transport)\" tidak dikenal (auto, wired, wireless); memakai auto.")
+            config.sidecar.transport = "auto"
+        }
         // The watchdog is the last-resort safety process: keep its timing sane.
         if config.watchdog.heartbeatStaleSeconds < 3 {
             warnings.append("watchdog.heartbeatStaleSeconds \(config.watchdog.heartbeatStaleSeconds) terlalu kecil; memakai 3.")

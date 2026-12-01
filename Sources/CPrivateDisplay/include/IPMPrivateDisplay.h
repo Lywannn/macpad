@@ -29,5 +29,23 @@ uint32_t IPMCopyAllDisplayIDs(CGDirectDisplayID *out, uint32_t max);
 // CoreDisplay_DisplayCreateInfoDictionary (caller releases), NULL if unavailable.
 CFDictionaryRef _Nullable IPMCopyDisplayInfo(CGDirectDisplayID display);
 
+// MARK: Sidecar (IPMSidecar.m)
+
+// SidecarCore and every class and selector used were found.
+bool IPMSidecarAvailable(void);
+// The iPads offered as a display now (caller releases): dictionaries with "id" (pairing UUID), "name" and "model".
+// NULL when SidecarCore is unavailable.
+CFArrayRef _Nullable IPMSidecarCopyDisplayDevices(void);
+// The connected iPad, as above plus "exclusive" (CFBoolean), or NULL when none (caller releases).
+CFDictionaryRef _Nullable IPMSidecarCopySession(void);
+// code 0: done; otherwise the SidecarErrorDomain code, with a description. Always on the main queue.
+typedef void (^IPMSidecarCompletion)(long code, CFStringRef _Nullable detail);
+// transport: 0 lets SidecarCore pick, 2 is the cable. SidecarCore may never answer: the caller times out.
+void IPMSidecarConnect(CFStringRef deviceID, bool exclusive, long transport, IPMSidecarCompletion completion);
+// Ends the session with that iPad; answers 0 at once when it is not connected.
+void IPMSidecarDisconnect(CFStringRef deviceID, IPMSidecarCompletion completion);
+// An iPad is attached over USB (IORegistry "USB Product Name").
+bool IPMUSBHasIPad(void);
+
 CF_ASSUME_NONNULL_END
 #endif

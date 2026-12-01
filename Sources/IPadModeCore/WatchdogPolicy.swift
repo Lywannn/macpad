@@ -82,8 +82,11 @@ public struct WatchdogPolicy {
         let inResumeWindow = resumedAt.map { now - $0 < staleAfter } ?? false
         let disabled = Self.disabledMonitors(input.displays)
         let phase = input.persisted?.phase ?? .normal
+        // Rule C watches the virtual display of Remote mode only. In Sidecar mode the display reads inactive while the
+        // Mac's display sleeps, and enabling a monitor does nothing while the exclusive session holds them off; macOS
+        // turns them back on itself when the session ends (SP6).
         let tracked: Bool
-        switch phase { case .confirming, .active: tracked = true; default: tracked = false }
+        switch phase { case .confirming(.remote), .active(.remote): tracked = true; default: tracked = false }
 
         // Track how long the target has been continuously inactive (rule c), whatever else happens.
         if tracked, let target = input.persisted?.target,
@@ -103,7 +106,9 @@ public struct WatchdogPolicy {
         let heartbeatStale = !inResumeWindow && (input.heartbeatAge.map { $0 > staleAfter } ?? true)
         let daemonBad = !input.daemonAlive || heartbeatStale
         let ruleB = phaseNotNormal && daemonBad
-        let ruleA = !input.displays.contains { $0.isActive }
+        // An online Sidecar display counts as there: it reads inactive while the Mac's display sleeps (SP6), and the
+        // exclusive session that holds the monitors off then would make every sleep look like no display at all.
+        let ruleA = !input.displays.contains { $0.isActive || ($0.kind == .sidecar && $0.isOnline) }
         let ruleC = targetMissingSince.map { now - $0 >= targetGrace } ?? false
         guard ruleA || ruleB || ruleC else { return .none }
 

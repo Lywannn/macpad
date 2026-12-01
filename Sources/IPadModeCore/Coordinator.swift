@@ -16,12 +16,13 @@ public final class Coordinator {
 
     let backend: DisplayBackend
     let virtualHost: VirtualDisplayHost
+    let sidecar: SidecarController
     let lock: ScreenLockProvider
     let confirmer: Confirmer
     let notifier: Notifier
     let events: EventSink
     private let store: StateStore
-    private let clock: any Clock<Duration>
+    let clock: any Clock<Duration>
     public private(set) var config: Config
     private let capabilities: Capabilities
     let scope: ConfigScope
@@ -60,7 +61,7 @@ public final class Coordinator {
     var virtual: VirtualDisplayHandle?
     var exiting: Task<CommandResult, Never>?
     var latestExit: Task<CommandResult, Never>?
-    private(set) var enterInFlight = false
+    var enterInFlight = false
     var confirmationID: Int?
     private var confirmationCount = 0
     private(set) var pendingConfirmation: Task<Void, Never>?
@@ -114,8 +115,10 @@ public final class Coordinator {
 
     public init(backend: DisplayBackend, virtualHost: VirtualDisplayHost, lock: ScreenLockProvider, confirmer: Confirmer,
                 notifier: Notifier, events: EventSink, store: StateStore, clock: any Clock<Duration>, config: Config,
-                capabilities: Capabilities, scope: ConfigScope, settleDelay: Duration = .seconds(1)) {
+                capabilities: Capabilities, scope: ConfigScope, settleDelay: Duration = .seconds(1),
+                sidecar: SidecarController? = nil) {
         self.backend = backend; self.virtualHost = virtualHost; self.lock = lock; self.confirmer = confirmer
+        self.sidecar = sidecar ?? NoSidecar()
         self.notifier = notifier; self.events = events; self.store = store; self.clock = clock
         self.config = config; self.capabilities = capabilities; self.scope = scope; self.settleDelay = settleDelay
         uptime = clock.stopwatch()
@@ -130,15 +133,13 @@ public final class Coordinator {
     /// transition is running or Sidecar is active. A failure rolls back to Normal; a return to Normal or a lock that
     /// comes meanwhile ends it.
     public func enterRemote(confirmSeconds: Int? = nil) async -> CommandResult {
-        if let refusal = refusalToEnter() {
+        if let refusal = refusalToEnter(.remote) {
             events.record("enter.remote.refused", ["reason": refusal.reason.rawValue])
             return .refused(refusal.reason, refusal.text)
         }
         enterInFlight = true
         defer { enterInFlight = false }
-        latestExit = nil
-        lastEnforcement = nil; reenabled = [:]; flapping = []; disabledAt = [:]; driftRecorded = false   // afresh
-        clearStillOffRetry()   // the mode turns the monitors off on purpose
+        beginEnter()
         let seconds = confirmSeconds ?? config.remote.confirmSeconds
         events.record("enter.remote.begin", [:])
         do {
@@ -147,24 +148,34 @@ public final class Coordinator {
             try await clock.sleep(for: settleDelay)   // RustDesk moves to the new display while the monitors are on
             try await keepConfiguredResolution(target)
             try await disableMonitors(keeping: target)
-            try await startConfirmation(seconds: seconds)
+            try await startConfirmation(seconds: seconds, mode: .remote)
             return .ok(Messages.remoteEntered(seconds: seconds))
         } catch {
-            return await abandonEnter(error)
+            return await abandonEnter(error, mode: .remote)
         }
     }
 
-    /// The preconditions of §7.4 and the one-transition rule of §7.3, checked before anything changes. Safe mode
-    /// comes first: it blocks every mode, whatever else holds.
-    private func refusalToEnter() -> (reason: RefusalReason, text: String)? {
+    /// The preconditions of §7.4/§7.5 and the one-transition rule of §7.3, checked before anything changes. Safe mode
+    /// comes first: it blocks every mode, whatever else holds. Remote mode is refused while Sidecar is active; Sidecar
+    /// mode needs SidecarCore.
+    func refusalToEnter(_ mode: Mode) -> (reason: RefusalReason, text: String)? {
         if isSafeMode { return (.safeMode, Messages.safeMode) }
         if lock.isLocked { return (.locked, Messages.locked) }
         if !capabilities.privateAPIs { return (.unavailable, Messages.unavailable) }
+        if mode == .sidecar, !sidecar.isAvailable { return (.unavailable, Messages.sidecarUnavailable) }
         if enterInFlight || exiting != nil || state.phase != .normal { return (.busy, Messages.busy) }
-        if (try? backend.listDisplays())?.contains(where: { $0.kind == .sidecar && $0.isActive }) == true {
+        if mode == .remote,
+           (try? backend.listDisplays())?.contains(where: { $0.kind == .sidecar && $0.isActive }) == true {
             return (.sidecarActive, Messages.sidecarActive)
         }
         return nil
+    }
+
+    /// Every enter starts the guarding of §7.7 afresh.
+    func beginEnter() {
+        latestExit = nil
+        lastEnforcement = nil; reenabled = [:]; flapping = []; disabledAt = [:]; driftRecorded = false
+        clearStillOffRetry()   // the mode turns the monitors off on purpose
     }
 
     /// The resolution of Remote mode, as configured.
@@ -264,13 +275,13 @@ public final class Coordinator {
     /// Step 5. Returns once `confirmer.confirm` is running: the task resumes `started` and goes straight into
     /// `confirm` on the main actor, so the caller continues only after `confirm` has begun. From the commit on, the
     /// confirmation owns the mode, and a return to Normal (a lock included) ends it.
-    private func startConfirmation(seconds: Int) async throws {
+    func startConfirmation(seconds: Int, mode: Mode) async throws {
         try ensureStillEntering()
         guard seconds != 0 else {
-            try commit { $0.phase = .active(.remote); $0.lastError = nil }
+            try commit { $0.phase = .active(mode); $0.lastError = nil }
             return
         }
-        try commit { $0.phase = .confirming(.remote); $0.lastError = nil }
+        try commit { $0.phase = .confirming(mode); $0.lastError = nil }
         confirmationCount += 1
         let id = confirmationCount
         confirmationID = id
@@ -279,19 +290,19 @@ public final class Coordinator {
                 started.resume()
                 guard confirmationID == id else { return }   // a return to Normal came before the dialog showed
                 let outcome = await confirmer.confirm(seconds: seconds)
-                await finishConfirmation(outcome, id: id)
+                await finishConfirmation(outcome, id: id, mode: mode)
             }
         }
     }
 
     /// Applies the outcome, unless a return to Normal has ended this confirmation meanwhile.
-    private func finishConfirmation(_ outcome: ConfirmOutcome, id: Int) async {
+    private func finishConfirmation(_ outcome: ConfirmOutcome, id: Int, mode: Mode) async {
         events.record("confirm.\(outcome)", [:])
-        guard confirmationID == id, state.phase == .confirming(.remote) else { return }
+        guard confirmationID == id, state.phase == .confirming(mode) else { return }
         confirmationID = nil
         switch outcome {
         case .keep where lock.isLocked: _ = await exitToNormal(.locked)   // kept as the Mac locked: I8 wins
-        case .keep: commitBestEffort { $0.phase = .active(.remote) }
+        case .keep: commitBestEffort { $0.phase = .active(mode) }
         case .revert: _ = await exitToNormal(.confirmRevert)
         case .timedOut, .cancelled: _ = await exitToNormal(.confirmTimeout)   // no answer: back to Normal
         }
@@ -301,42 +312,50 @@ public final class Coordinator {
     /// running or has taken over) and the Mac must be unlocked. No other enter can start meanwhile (busy), so the
     /// phase cannot become `.entering` again.
     private var interruption: TransitionFailure? {
-        if exiting != nil || state.phase != .entering(.remote) { return .preempted }
+        guard exiting == nil, case .entering = state.phase else { return .preempted }
         return lock.isLocked ? .locked : nil
     }
 
-    private func ensureStillEntering() throws {
+    func ensureStillEntering() throws {
         if let interruption { throw interruption }
     }
 
     /// Ends an enter that cannot go on, and replies how it ended. A return to Normal cleans up: the one that cut
     /// in, one for the lock, or the rollback. If that return did not finish, its result is the reply.
-    private func abandonEnter(_ error: any Error) async -> CommandResult {
+    /// A Sidecar session that comes up after a return to Normal has finished is ended the same way (SP6: it outlives
+    /// the enter that asked for it).
+    func abandonEnter(_ error: any Error, mode: Mode) async -> CommandResult {
         // `start` may have returned after a return took over: the state names its display until it is gone.
         if let virtual, state.virtualPID != virtual.pid {
             commitBestEffort { $0.target = virtual.displayID; $0.virtualPID = virtual.pid }
         }
         let failure = error as? TransitionFailure
+        let generic = mode == .remote ? Messages.enterFailed : Messages.sidecarEnterFailed
         let outcome: CommandResult?, reply: CommandResult
         switch failure {
         case .preempted?, .locked?:
             if failure == .locked {
-                events.record("enter.remote.locked", [:])
+                events.record("enter.\(mode.rawValue).locked", [:])
                 _ = await exitToNormal(.locked)   // I8: the mode ends with the lock
             } else {
-                events.record("enter.remote.preempted", [:])
+                events.record("enter.\(mode.rawValue).preempted", [:])
             }
             outcome = await latestExit?.value
-            reply = lock.isLocked ? .refused(.locked, Messages.locked) : .failed(Messages.enterFailed)
+            reply = lock.isLocked ? .refused(.locked, Messages.locked) : .failed(generic)
         default:
-            let message = failure == .virtualFailed ? Messages.virtualFailed : Messages.enterFailed
-            events.record("enter.remote.failed", ["error": "\(error)"])
+            let message = switch failure {
+            case .virtualFailed?: Messages.virtualFailed
+            case .iPadLocked?: Messages.iPadLocked
+            default: generic
+            }
+            events.record("enter.\(mode.rawValue).failed", ["error": "\(error)"])
             commitBestEffort { $0.lastError = "\(error)" }
             outcome = await exitToNormal(.failure, failure: message)
             reply = .failed(message)
         }
         let leftover = await stopLeftoverVirtualDisplay()
-        for result in [outcome, leftover] {
+        let leftoverSidecar = await endLeftoverSidecar()
+        for result in [outcome, leftover, leftoverSidecar] {
             if let result, !result.isOK { return result }
         }
         return reply
@@ -448,7 +467,7 @@ public final class Coordinator {
     /// `waitUntil` for the way in: it also ends as soon as the enter may no longer act, even while the displays cannot
     /// be listed, and then throws that `interruption`. Otherwise returns whether `ready` held, never true for a check
     /// that was cut short.
-    private func waitWhileEntering(_ timeout: Duration, _ ready: ([DisplayInfo]) -> Bool) async throws -> Bool {
+    func waitWhileEntering(_ timeout: Duration, _ ready: ([DisplayInfo]) -> Bool) async throws -> Bool {
         var held = false
         _ = await clock.poll(timeout: timeout, every: Self.pollInterval) {
             guard interruption == nil else { return true }
@@ -489,6 +508,10 @@ enum TransitionFailure: Error {
     case locked
     /// On the way back no monitor became active, so the virtual display has to stay (I1).
     case monitorsNotActive
+    /// SidecarCore did not start the session (after its retries), or the Sidecar display did not come up.
+    case sidecarFailed
+    /// SidecarCore reported the iPad locked (-203).
+    case iPadLocked
 }
 
 extension CommandResult {

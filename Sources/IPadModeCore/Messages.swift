@@ -8,6 +8,15 @@ public enum Messages {
         n > 0 ? "Mode Remote iPad aktif — konfirmasi di layar dalam \(n) detik." : "Mode Remote iPad aktif."
     }
     public static let remoteAlreadyActive = "Mode Remote iPad sudah aktif."
+    /// `seconds` is the confirmation window; 0 means no confirmation.
+    public static func sidecarEntered(seconds n: Int) -> String {
+        n > 0 ? "Mode Sidecar iPad aktif — konfirmasi di iPad dalam \(n) detik." : "Mode Sidecar iPad aktif."
+    }
+    public static let sidecarAlreadyActive = "Mode Sidecar iPad sudah aktif."
+    public static let sidecarEnterFailed = "Gagal masuk mode Sidecar — Mac tetap Normal. Lihat `ipadmode logs`."
+    public static let iPadNotVisible = "iPad tidak terlihat untuk Sidecar — pastikan iPad menyala, tidak terkunci, dan dekat Mac (atau pakai kabel)."
+    public static let iPadLocked = "Buka kunci iPad lalu coba lagi — Mac tetap Normal."
+    public static let sidecarUnavailable = "Mode Sidecar tidak tersedia: SidecarCore tidak ditemukan setelah update macOS. Mac tetap Normal. Jalankan `ipadmode doctor`."
     public static let backToNormal = "Kembali ke Normal."
     public static let enterFailed = "Gagal masuk mode Remote — Mac tetap Normal. Lihat `ipadmode logs`."
     public static let exitFailed = "Gagal menyalakan monitor — layar iPad tetap dipakai. Coba Layar Normal lagi atau tekan ⌃⌥⌘N."
@@ -34,7 +43,6 @@ public enum Messages {
     }
     public static let resolutionInvalid = "Resolusi tidak didukung. Pilihan: 1180x820, 1321x918, 1416x984, 1534x1066, 1652x1148."
     public static let daemonDown = "ipadmode tidak berjalan. Jalankan scripts/install.sh lalu `ipadmode doctor`."
-    public static let sidecarUnsupported = "Mode Sidecar belum tersedia di versi ini."
     public static let disabled = "ipadmode dimatikan; Mac Normal. Nyalakan lagi dengan `ipadmode enable`."
     public static let badRequest = "Permintaan tidak dikenali — versi ipadmode CLI dan daemon berbeda. Jalankan scripts/install.sh."
 
@@ -43,7 +51,7 @@ public enum Messages {
         Pemakaian: ipadmode <perintah>
 
         remote [--confirm-seconds N]  Masuk mode Remote iPad (N detik konfirmasi, 0 = tanpa konfirmasi, maksimal 600)
-        sidecar                       Masuk mode Sidecar (belum tersedia)
+        sidecar [--confirm-seconds N] Masuk mode Sidecar: iPad jadi satu-satunya layar (N detik konfirmasi, 0 = tanpa)
         normal                        Kembali ke monitor Normal
         status [--json] [--offline]   Tampilkan mode, layar, dan proses; --offline membaca file tanpa daemon (aman lewat SSH)
         resolution WxH                Ganti resolusi layar iPad (1180x820, 1321x918, 1416x984, 1534x1066, 1652x1148)
@@ -72,6 +80,9 @@ public enum Messages {
     public static let doctorFailure = "GAGAL"
     public static func doctorAPI(_ name: String, available: Bool) -> String {
         available ? "API layar \(name) tersedia." : "API layar \(name) tidak ditemukan. Mode Remote tidak akan jalan."
+    }
+    public static func doctorSidecarAPI(available: Bool) -> String {
+        available ? "API Sidecar (SidecarCore) tersedia." : "API Sidecar (SidecarCore) tidak ditemukan. Mode Sidecar tidak akan jalan."
     }
     public static func doctorAgentLoaded(_ label: String) -> String { "Agen \(label) termuat." }
     public static func doctorAgentMissing(_ label: String) -> String {

@@ -92,7 +92,7 @@ public struct PersistedState: Codable, Equatable, Sendable {
 }
 
 public enum RefusalReason: String, Codable, Sendable {
-    case locked, busy, sidecarActive, unavailable, safeMode, unsupported, invalid, noPhysicalMonitor
+    case locked, busy, sidecarActive, unavailable, safeMode, unsupported, invalid, noPhysicalMonitor, noIPad
 }
 
 public enum CommandResult: Codable, Equatable, Sendable {

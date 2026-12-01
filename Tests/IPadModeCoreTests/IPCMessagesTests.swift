@@ -5,7 +5,7 @@ import Foundation
 @Suite struct IPCMessagesTests {
     static let requests: [IPCRequest] = [
         .remote(confirmSeconds: nil), .remote(confirmSeconds: 0), .remote(confirmSeconds: 20),
-        .sidecar, .normal, .status, .resolution("1180x820"), .shutdownForDisable,
+        .sidecar(confirmSeconds: nil), .sidecar(confirmSeconds: 0), .normal, .status, .resolution("1180x820"), .shutdownForDisable,
     ]
 
     @Test func requestResponseRoundTrip() throws {

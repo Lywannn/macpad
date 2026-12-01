@@ -37,6 +37,16 @@ extension Coordinator {
         guard state.phase != .normal else {
             // A-5: an explicit Normal while Normal looks at the monitors once more.
             guard reason == .user || reason == .hotkey else { return .ok(Messages.backToNormal) }
+            // An exclusive Sidecar session holds the monitors off whoever started it (SP6): an explicit Normal ends it
+            // as a full way back, so the hotkey always gets the monitors back.
+            if sidecar.session()?.exclusive == true {
+                events.record("sidecar.foreign.exclusive", [:])
+                commitBestEffort { $0.phase = .exiting }
+                let task = Task { @MainActor in await restoreNormal(reason, failure: nil, retrying: false) }
+                exiting = task
+                latestExit = task
+                return await task.value
+            }
             let task = Task { @MainActor in await recheckMonitors() }
             exiting = task
             return await task.value
@@ -152,10 +162,22 @@ extension Coordinator {
         // is taken after the settle.
         await settleAfterDisable()
 
+        // Step 2a (SP6): an exclusive Sidecar session ends first; without a monitor attached it stays.
+        let before: [DisplayInfo]
+        do { before = try backend.listDisplays() } catch {
+            return failExit(attempt, detail: "\(error)")
+        }
+        var endedSidecar: SidecarDevice?
+        switch await endExclusiveSidecar(reason: reason, displays: before) {
+        case .none: break
+        case .ended(let device): endedSidecar = device
+        case .kept: return keepWithoutMonitor(attempt)
+        }
+
         // Step 2: every monitor on, matched by identity rather than by ID, and judged by the listing (A-2). Without a
         // lit monitor the virtual display stays.
         let current: [DisplayInfo]
-        do { current = try backend.listDisplays() } catch {
+        do { current = endedSidecar == nil ? before : try backend.listDisplays() } catch {
             return failExit(attempt, detail: "\(error)")
         }
         lastExitSaw.targetLost = isTargetLost(in: current)
@@ -180,6 +202,8 @@ extension Coordinator {
             if reason != .failure { $0.lastError = nil }   // a rollback keeps the error it rolled back from
         }
         clearOwedExit()
+        // Step 5: the iPad back as an extra display, when that is wanted.
+        await reconnectSidecarIfWanted(reason, mode: attempt.mode, ended: endedSidecar, baseline: baseline)
         let text = notice(for: reason, failure: failure)
         // A-5: a monitor that is there but did not come on is told, and asked for again.
         if case .timedOut(lit: true, let notBack) = wake, !notBack.isEmpty {

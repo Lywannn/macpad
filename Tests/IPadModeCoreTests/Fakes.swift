@@ -53,6 +53,8 @@ final class FakeDisplayBackend: DisplayBackend {
     /// (spikes.md: 1001): one listed online, or one waking through its `wakeSteps`. The call is recorded, changes
     /// nothing, and throws `FakeError.alreadyOn`.
     var rejectsEnablingOn = true
+    /// Displays an exclusive Sidecar session holds off (SP6): enabling one is accepted, and does nothing.
+    var heldOff: Set<DisplayID> = []
     /// "Late CG" (R56): how many `listDisplays()` calls the change of a `setOrigins`, or of a disabling `setEnabled`,
     /// takes to show, as CoreGraphics lists a change 0.05–0.31 s after its transaction completed. 0: at once. Each
     /// call keeps the delay set when it was made; until its change shows, `history` and the lists show the layout
@@ -153,7 +155,7 @@ final class FakeDisplayBackend: DisplayBackend {
     /// is waking already keeps waking where it is, unless `enableDelay` is 0 by now: then it comes on at once.
     private func turnOn(at i: Int) {
         let id = displays[i].id
-        if sequences[id] != nil { return }
+        if sequences[id] != nil || heldOff.contains(id) { return }
         if !displays[i].isOnline, let steps = wakeSteps[id] {
             sequences[id] = steps
         } else if !displays[i].isOnline, enableDelay > 0 {
@@ -174,7 +176,7 @@ final class FakeDisplayBackend: DisplayBackend {
 
     /// macOS always keeps a main display, at (0,0): when there is none, the first active display takes over and
     /// the whole layout moves with it, so that it lands at (0,0) and nothing else changes place relative to it.
-    private func promoteMain() {
+    func promoteMain() {
         guard !displays.contains(where: \.isMain), let next = displays.firstIndex(where: \.isActive) else { return }
         let shift = displays[next].origin
         for i in displays.indices {
@@ -327,6 +329,86 @@ final class FakeVirtualHost: VirtualDisplayHost {
     }
 }
 
+/// SidecarCore and its agent as SP5/SP6 saw them, recording into the backend's `calls`: `"sidecar.connect(exclusive)"`,
+/// `"sidecar.connect(plain)"` (`,wired` added for the cable), `"sidecar.disconnect"`. Each session's display gets a
+/// new ID. An exclusive session turns every other display off and holds them (`heldOff`); when it ends, however it
+/// ends, the agent turns them back on.
+@MainActor
+final class FakeSidecar: SidecarController {
+    private let backend: FakeDisplayBackend
+    var isAvailable = true
+    var devices: [SidecarDevice] = [Fixtures.iPad]
+    var onUSB = false
+    private(set) var current: SidecarSession?
+    /// Failures for the next connects, in order; a connect with none left succeeds.
+    var connectFailures: [SidecarFailure] = []
+    var disconnectError: SidecarFailure?
+    /// Closed, it holds `connect` before SidecarCore answers.
+    let connectGate = Gate()
+    /// The ID the next session's display gets.
+    private(set) var nextID: UInt32 = 77
+    /// The timeout of each connect.
+    private(set) var timeouts: [Duration] = []
+
+    init(backend: FakeDisplayBackend) { self.backend = backend }
+
+    func displayDevices() -> [SidecarDevice] { devices }
+    func session() -> SidecarSession? { current }
+    func iPadOnUSB() -> Bool { onUSB }
+
+    var displayID: DisplayID? { backend.displays.first { $0.kind == .sidecar }?.id }
+
+    func connect(_ device: SidecarDevice, exclusive: Bool, wired: Bool, timeout: Duration) async throws {
+        timeouts.append(timeout)
+        backend.record("sidecar.connect(\(exclusive ? "exclusive" : "plain")\(wired ? ",wired" : ""))")
+        await connectGate.pass()
+        if !connectFailures.isEmpty { throw connectFailures.removeFirst() }
+        if current != nil { throw SidecarFailure(code: -100, detail: "The device is already in use.") }
+        start(device, exclusive: exclusive)
+    }
+
+    func disconnect(_ device: SidecarDevice, timeout: Duration) async throws {
+        backend.record("sidecar.disconnect")
+        if let disconnectError { throw disconnectError }
+        end()
+    }
+
+    /// The world: a session comes up without the Coordinator (the user, Control Center, another tool).
+    func start(_ device: SidecarDevice = Fixtures.iPad, exclusive: Bool) {
+        let id = DisplayID(raw: nextID)
+        nextID += 1
+        if exclusive {
+            var held: Set<DisplayID> = []
+            for i in backend.displays.indices where backend.displays[i].isOnline {
+                held.insert(backend.displays[i].id)
+                backend.displays[i].isOnline = false; backend.displays[i].isActive = false
+                backend.displays[i].isMain = false
+            }
+            backend.heldOff = held
+            backend.displays.append(Fixtures.sidecarDisplay(id, exclusive: true))
+        } else {
+            let right = backend.displays.filter(\.isOnline).map { $0.origin.x + Int32($0.mode?.widthPoints ?? 0) }.max()
+            var display = Fixtures.sidecarDisplay(id, exclusive: false)
+            display.origin = Point(x: right ?? 0, y: 0)
+            display.isMain = right == nil
+            backend.displays.append(display)
+        }
+        current = SidecarSession(device: device, exclusive: exclusive)
+    }
+
+    /// The world: the session ends without the Coordinator (link lost, cable pulled, agent crashed). The agent turns
+    /// the displays it held back on; they come up as monitors do (`enableDelay`, `wakeSteps`).
+    func end() {
+        guard current != nil else { return }
+        current = nil
+        let held = backend.heldOff
+        backend.heldOff = []
+        if let id = displayID { backend.remove(id) }
+        backend.turnOnElsewhere(Array(held))
+        backend.promoteMain()
+    }
+}
+
 @MainActor
 final class FakeLock: ScreenLockProvider {
     var isLocked = false
@@ -457,6 +539,7 @@ final class InstantClock: Clock {
 struct CoordinatorRig {
     let backend: FakeDisplayBackend
     let host: FakeVirtualHost
+    let sidecar: FakeSidecar
     let lock: FakeLock
     let confirmer: FakeConfirmer
     let notifier: FakeNotifier
@@ -472,6 +555,7 @@ struct CoordinatorRig {
          capabilities: Capabilities = Capabilities(privateAPIs: true), persisted: PersistedState? = nil) {
         backend = FakeDisplayBackend(displays)
         host = FakeVirtualHost(backend: backend)
+        sidecar = FakeSidecar(backend: backend)
         lock = FakeLock()
         confirmer = FakeConfirmer(outcome)
         notifier = FakeNotifier()
@@ -481,7 +565,17 @@ struct CoordinatorRig {
         backend.clock = clock
         coordinator = Coordinator(backend: backend, virtualHost: host, lock: lock, confirmer: confirmer,
                                   notifier: notifier, events: events, store: store, clock: clock, config: config,
-                                  capabilities: capabilities, scope: scope)
+                                  capabilities: capabilities, scope: scope, sidecar: sidecar)
+    }
+
+    /// A rig in `.active(.sidecar)`: entered, confirmation kept `keptAfter` later.
+    static func inSidecar(displays: [DisplayInfo] = [Fixtures.legion, Fixtures.p24],
+                          config: Config = .default) async -> CoordinatorRig {
+        let rig = CoordinatorRig(displays: displays, config: config)
+        _ = await rig.coordinator.enterSidecar()
+        await rig.coordinator.pendingConfirmation?.value
+        rig.clock.advance(by: keptAfter)
+        return rig
     }
 
     /// How long the user takes to keep the mode in `inRemote` and `started(inRemote:)`. The fake confirmer answers at

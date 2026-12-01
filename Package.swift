@@ -7,7 +7,7 @@ let package = Package(
     targets: [
         .target(
             name: "CPrivateDisplay",
-            linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("Foundation")]
+            linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("Foundation"), .linkedFramework("IOKit")]
         ),
         .target(name: "IPadModeCore"),
         .target(

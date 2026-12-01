@@ -8,7 +8,7 @@ enum CLI {
     static func run(_ command: Command, paths: Paths) -> ExitCode {
         switch command {
         case .remote(let seconds): return viaSocket(.remote(confirmSeconds: seconds), paths)
-        case .sidecar: return viaSocket(.sidecar, paths)
+        case .sidecar(let seconds): return viaSocket(.sidecar(confirmSeconds: seconds), paths)
         case .normal: return viaSocket(.normal, paths)
         case .resolution(let value):
             guard Resolution(parsing: value) != nil else { return fail(Messages.resolutionInvalid, .usage) }

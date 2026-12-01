@@ -107,7 +107,7 @@ public enum Messages {
     public static let doctorAutorestartOn = "Mulai ulang otomatis setelah listrik padam aktif."
     public static let doctorAutorestartOff = "Mulai ulang otomatis setelah listrik padam mati (pmset autorestart 0)."
     public static let doctorAutorestartUnknown = "Pengaturan autorestart tidak terbaca dari `pmset -g`."
-    public static let doctorFileVaultOn = "FileVault aktif (hanya info). Setelah listrik padam, Mac berhenti di layar FileVault; buka lewat ~/bin/mac-unlock di mps."
+    public static let doctorFileVaultOn = "FileVault aktif (hanya info). Setelah listrik padam, Mac berhenti di layar FileVault sampai dibuka dari depan Mac atau lewat SSH, jadi siapkan jalan masuk itu sebelum bepergian."
     public static let doctorFileVaultOff = "FileVault mati."
     public static let doctorFileVaultUnknown = "Status FileVault tidak terbaca."
     public static let doctorUpdatesOff = "Update macOS otomatis mati."

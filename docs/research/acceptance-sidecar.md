@@ -1,14 +1,14 @@
 # Uji penerimaan mode Sidecar
 
-Dijalankan pada 2026-12-01 pukul 11.00–11.17 WIB, bersama pemilik di depan Mac dan iPad, setelah instalasi nyata (`scripts/install.sh --dock`). Build akhir: commit c6c78b2.
+Dijalankan pada 2026-12-01 pukul 11.00–11.17 WIB, dengan saya di depan Mac dan iPad, setelah instalasi nyata (`scripts/install.sh --dock`). Build akhir: commit c6c78b2.
 
 Cara kerja selama uji:
 
-- Pemilik menjalankan uji 1–4 dari Dock dan keyboard; uji 5–6 dijalankan lewat CLI (`sidecar --confirm-seconds 0`).
+- Uji 1–4 saya jalankan dari Dock dan keyboard; uji 5–6 lewat CLI (`sidecar --confirm-seconds 0`).
 - Status layar direkam dari proses terpisah (`ipadmode-spike list`) setiap 0,3 dtk, dan kejadian daemon dibaca dari `ipadmode.jsonl`.
 - iPad Air (iPad13,16), Sidecar nirkabel (AWDL). Susunan baseline: Legion (id 1) main 3440x1440 di (0,0), P24 (id 3) potret 1080x1920 di (−1080,−326).
 
-Tanda # merujuk ke tabel skenario kegagalan di spec §9.
+Tanda # adalah nomor skenario kegagalan di dokumen desain.
 
 | Langkah | Skenario | Hasil |
 |---|---|---|

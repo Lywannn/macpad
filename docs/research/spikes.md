@@ -181,6 +181,6 @@ Catatan transisi:
 | Transport `auto` | kabel (`transport=2`) kalau iPad terlihat di USB; percobaan ulang lewat nirkabel | SP5 |
 | Kembali Normal | putuskan sesi exclusive → agen menyalakan monitor; daemon tetap meminta enable dan memverifikasi susunan (≤10 dtk) | SP6 |
 | I1 di mode Sidecar | tidak bisa ditegakkan ketat: saat putus ada celah ≤±1 dtk tanpa layar nyata (≤5 dtk dari standby). macOS sendiri yang menutup celah itu | SP6 |
-| Tanpa monitor fisik | sesi exclusive **tidak** diputus saat kembali Normal (Sidecar satu-satunya layar) | §7.6 langkah 7 |
+| Tanpa monitor fisik | sesi exclusive **tidak** diputus saat kembali Normal (Sidecar satu-satunya layar) | desain: "Normal" berarti layar terbaik yang ada |
 | Watchdog aturan C (target tidak aktif ≥3 dtk) | hanya untuk mode Remote; di mode Sidecar layar tidur membuat target `active=false` dan enable tidak berpengaruh | SP6 (layar tidur) |
-| Layar tidur di mode Sidecar | **tidak** mengakhiri mode (beda dari spec §7.5 langkah 7, yang ditulis sebelum spike) | SP6: sesi exclusive bertahan |
+| Layar tidur di mode Sidecar | **tidak** mengakhiri mode (beda dari rencana awal, yang ditulis sebelum spike) | SP6: sesi exclusive bertahan |

@@ -15,6 +15,7 @@ usage: ipadmode-spike <command> [options]
   main <id> --scope app|session
   remote-sim --points WxH --scope app|session --hold S
   safetynet --after S
+  sidecar-only --anchor none|mirror|park --scope app|session --hold S
 """
 
 func die(_ m: String) -> Never { FileHandle.standardError.write(Data((m + "\n").utf8)); exit(2) }
@@ -188,6 +189,91 @@ func cmdRemoteSim(_ a: [String]) {
     IPMVirtualDisplayRelease(h)
 }
 
+// MARK: SP6 — Sidecar as the only visible display
+
+let appleVendor: UInt32 = 0x6161_706C, iPadProduct: UInt32 = 0x6950_6164
+func sidecarID() -> CGDirectDisplayID? {
+    onlineIDs().first { CGDisplayVendorNumber($0) == appleVendor && CGDisplayModelNumber($0) == iPadProduct }
+}
+func stamp(_ t0: Date) -> String { String(format: "[%6.2f]", Date().timeIntervalSince(t0)) }
+func describeOnline() -> String {
+    onlineIDs().map { d -> String in
+        let b = CGDisplayBounds(d)
+        let m = CGDisplayCopyDisplayMode(d).map { "\($0.width)x\($0.height)" } ?? "?"
+        return "\(d)\(CGDisplayIsActive(d) != 0 ? "" : "(inactive)")\(d == CGMainDisplayID() ? "*" : "") \(m)"
+            + "@(\(Int(b.origin.x)),\(Int(b.origin.y)))" + (CGDisplayMirrorsDisplay(d) != 0 ? " mirrors \(CGDisplayMirrorsDisplay(d))" : "")
+    }.joined(separator: " | ")
+}
+
+/// A small 1x display with the iPad's aspect ratio, used only to keep a non-Sidecar display online.
+func createAnchor() -> (handle: UnsafeMutableRawPointer, id: CGDirectDisplayID)? {
+    var specs = [IPMModeSpec(widthPoints: 720, heightPoints: 500, refreshHz: 60)]
+    var id: CGDirectDisplayID = 0
+    guard let h = IPMVirtualDisplayCreate("iPad Jangkar", 0x1A1D, 0x0002, 0x1A1D0002, 227, 158, 720, 500, false,
+                                          &specs, 1, &id) else { return nil }
+    return (h, id)
+}
+
+func cmdSidecarOnly(_ a: [String]) {
+    let opts = scope(a)
+    let anchorKind = opt(a, "--anchor") ?? ""
+    guard ["none", "mirror", "park"].contains(anchorKind) else { die("--anchor none|mirror|park") }
+    guard let secs = Double(opt(a, "--hold") ?? "") else { die("--hold S required") }
+    let t0 = Date()
+    guard let sc = sidecarID(), CGDisplayIsActive(sc) != 0 else { die("no active Sidecar display") }
+    let sidecarMode = CGDisplayCopyDisplayMode(sc).map { "\($0.width)x\($0.height)" } ?? "?"
+    print("\(stamp(t0)) start sidecar=\(sc) mode=\(sidecarMode) | \(describeOnline())")
+    var anchor: (handle: UnsafeMutableRawPointer, id: CGDirectDisplayID)?
+    func finish(_ why: String) -> Never {
+        print("\(stamp(t0)) END (\(why)); restoring")
+        let off = disconnectedPhysical()
+        if !off.isEmpty { print("enable ok=\(setEnabled(off, true, .forSession))") }
+        hold(2)
+        if let first = onlineIDs().first(where: { !isVirtual($0) }) { print("main ok=\(makeMain(first, .forSession))") }
+        if let anchor { IPMVirtualDisplayRelease(anchor.handle) }
+        hold(1)
+        print("\(stamp(t0)) restored | \(describeOnline())")
+        exit(0)
+    }
+    if anchorKind != "none" {
+        guard let made = createAnchor() else { die("anchor creation failed") }
+        anchor = made
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while !onlineIDs().contains(made.id) {
+            if Date() > deadline { finish("anchor not online within 5s") }
+            hold(0.1)
+        }
+        print("\(stamp(t0)) anchor \(made.id) online | \(describeOnline())")
+        if anchorKind == "mirror" {
+            let ok = configure(opts) { CGConfigureDisplayMirrorOfDisplay($0, made.id, sc) }
+            hold(1)
+            print("\(stamp(t0)) mirror anchor->sidecar ok=\(ok) | \(describeOnline())")
+        }
+    }
+    guard makeMain(sc, opts) else { finish("makeMain(sidecar) failed") }
+    hold(1)
+    if anchorKind == "park" {
+        // Park the anchor below-right of the Sidecar display, touching it only at a corner.
+        let b = CGDisplayBounds(sc)
+        let ok = configure(opts) { CGConfigureDisplayOrigin($0, anchor!.id, Int32(b.maxX), Int32(b.maxY)) }
+        hold(0.5)
+        print("\(stamp(t0)) park ok=\(ok)")
+    }
+    guard CGMainDisplayID() == sc else { finish("sidecar is not main") }
+    print("\(stamp(t0)) sidecar main | \(describeOnline())")
+    let physical = onlineIDs().filter { !isVirtual($0) }
+    print("\(stamp(t0)) disabling physical \(physical): ok=\(setEnabled(physical, false, opts))")
+    let end = Date(timeIntervalSinceNow: secs)
+    var last = ""
+    while Date() < end {
+        hold(0.25)
+        let now = describeOnline()
+        if now != last { print("\(stamp(t0)) \(now)"); last = now }
+        if sidecarID() == nil { finish("Sidecar display disappeared") }
+    }
+    finish("hold elapsed")
+}
+
 func cmdSafetynet(_ a: [String]) {
     guard let secs = Double(opt(a, "--after") ?? "") else { die("--after S required") }
     setvbuf(stdout, nil, _IOLBF, 0)   // keep the log even if this process is killed
@@ -221,5 +307,6 @@ case "enable-all": cmdEnableAll(rest)
 case "main": cmdMain(rest)
 case "remote-sim": cmdRemoteSim(rest)
 case "safetynet": cmdSafetynet(rest)
+case "sidecar-only": cmdSidecarOnly(rest)
 default: die(usage)
 }

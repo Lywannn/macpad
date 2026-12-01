@@ -131,3 +131,56 @@ Alat: `staleview` (alat uji sekali pakai). Setiap percobaan memakai safetynet, d
 
 - macOS langsung menjadikan layar virtual sebagai **main** begitu dibuat, karena macOS mengingat susunan untuk set layar ini. Susunan kembali normal setelah layar virtual dilepas.
 - Safetynet spike lama sempat menyusun ulang monitor walau tidak ada masalah: P24 pindah ke kanan Legion. Posisinya langsung dipulihkan, dan sekarang safetynet hanya mengubah susunan kalau main-nya layar virtual.
+
+## SP5 — Sidecar lewat SidecarCore (2026-12-01, di rumah)
+
+Alat: `spikes/sidecar-spike/sidecar-spike.m` (devices, watch, connect, disconnect), di-build dengan clang ke scratch. Binary ad-hoc tanpa entitlement. iPad Air (iPad13,16, `com.apple.ipad-air5-1`), Sidecar nirkabel (AWDL) kecuali disebut lain.
+
+| Uji | Hasil |
+|---|---|
+| Kueri `devices`, `connectedDevices`, `configForDevice:` | jalan; device punya `identifier` (UUID pairing, stabil) |
+| `disconnectFromDevice:completion:` | completion `nil` dalam 0,03 dtk; layar hilang dalam 0,18 dtk |
+| `connectToDevice:completion:` (config default) | completion `nil` dalam 1,25 dtk; layar online+aktif dalam 1,5 dtk |
+| ID layar Sidecar | **berubah tiap sesi** (78, 79, 80, …). Kenali dari vendor 'aapl' + product 'iPad', jangan dari ID |
+| Posisi layar Sidecar biasa | diingat macOS antar sesi ((1008,1440) di bawah Legion) |
+| Notifikasi `…connection-generation` | berubah tiap sambung/putus; state = PID agen << 32 \| hitungan; agen keluar sendiri ("Idle Exit") setelah sesi berakhir |
+| Kabel (`transport=2`) | jalan: `dataLink=9`, `rtcpTimeout=3` (nirkabel: `dataLink=4`, `rtcpTimeout=8`) |
+| Kode error | **-100** "already in use" (exclusive diminta di atas sesi biasa); **-101** "device was disconnected" (sambung tepat setelah Wi-Fi menyala lagi; sementara). -203 (iPad terkunci) belum terlihat |
+
+## SP6 — Sidecar "iPad saja" (2026-12-01, di rumah)
+
+**Mode exclusive bisa dipakai dari klien biasa.** `SidecarDisplayConfig.configureDisplayExclusiveMode = @YES` lewat `connectToDevice:withConfig:completion:`:
+- Agen Sidecar sendiri mematikan **semua** layar lain: kedua monitor dan juga layar virtual kita ('iPad Remote' id 88 ikut offline). Sidecar jadi satu-satunya layar dan main di (0,0).
+- Mode awalnya **1x**: 2746×1908 pt = px. Mode HiDPI 1373×954 pt / 2746×1908 px tersedia dan bisa dipasang lewat `CGConfigureDisplayWithDisplayMode` (`.forSession`).
+- Selama exclusive aktif, **menyalakan monitor tidak berpengaruh**: transaksi enable selesai dengan err 0, tapi monitor tetap offline. Watchdog tidak bisa memulihkan monitor selama sesi exclusive masih hidup.
+- Sesi milik agen, bukan proses pemanggil: CLI yang menyambung sudah keluar, sesi tetap jalan.
+- Exclusive tidak bisa diminta di atas sesi biasa (-100): putuskan dulu, lalu sambung exclusive.
+
+Cara sesi berakhir, dan apa yang terjadi dengan monitor (semua dengan exclusive aktif):
+
+| Kejadian | Sesi | Monitor |
+|---|---|---|
+| `disconnectFromDevice` | berakhir | **dinyalakan agen**: Legion ±0,5 dtk, P24 ±1,5 dtk; ±5 dtk kalau monitor sudah standby. Susunan semula (P24 potret di −1080,−326) kembali persis |
+| `kill -9 SidecarDisplayAgent` | berakhir | **dinyalakan macOS** dalam ±2 dtk (P24 ±5 dtk) |
+| Wi-Fi Mac mati (simulasi iPad menjauh) | agen coba sambung ulang, menyerah setelah ±11 dtk | dinyalakan agen: Legion 11 dtk, P24 14 dtk |
+| Kabel dicabut (mode kabel) | berakhir dalam 0,4 dtk (satu kali coba ulang) | dinyalakan agen |
+| Layar Mac tidur (`pmset displaysleepnow`) lalu bangun | **tetap** | tetap mati; Sidecar `active=false` selama tidur, aktif lagi saat bangun |
+| Tombol power iPad ditekan | **tetap** (desktop tetap tampil di iPad) | tetap mati |
+| Wi-Fi menyala lagi setelah sesi gagal | tidak tersambung otomatis | — |
+
+Catatan transisi:
+- Saat exclusive berakhir, ada sesaat **tanpa layar nyata**: muncul layar placeholder vendor `'unkn'` (0x756e6b6e), lalu hilang. Monitor bisa hilang dari `CGSGetDisplayList` (vendor 0) selama bangun.
+- P24 sempat jadi main selama Legion bangun dari standby, lalu susunan kembali sendiri. Jalan pulang tetap memverifikasi susunan dari snapshot.
+
+## Gerbang S — LULUS (2026-12-01)
+
+| Keputusan | Nilai | Dasar |
+|---|---|---|
+| Cara "iPad saja" | **Sidecar exclusive**, tanpa jangkar | SP6: agen mematikan dan menyalakan monitor sendiri di setiap jalur putus |
+| Masuk mode | putuskan sesi biasa bila ada → sambung exclusive (coba 3×, jeda 3 lalu 6 dtk) → tunggu Sidecar online+aktif+main dan monitor offline → pasang mode HiDPI | SP5 (-100, -101), SP6 |
+| Transport `auto` | kabel (`transport=2`) kalau iPad terlihat di USB; percobaan ulang lewat nirkabel | SP5 |
+| Kembali Normal | putuskan sesi exclusive → agen menyalakan monitor; daemon tetap meminta enable dan memverifikasi susunan (≤10 dtk) | SP6 |
+| I1 di mode Sidecar | tidak bisa ditegakkan ketat: saat putus ada celah ≤±1 dtk tanpa layar nyata (≤5 dtk dari standby). macOS sendiri yang menutup celah itu | SP6 |
+| Tanpa monitor fisik | sesi exclusive **tidak** diputus saat kembali Normal (Sidecar satu-satunya layar) | §7.6 langkah 7 |
+| Watchdog aturan C (target tidak aktif ≥3 dtk) | hanya untuk mode Remote; di mode Sidecar layar tidur membuat target `active=false` dan enable tidak berpengaruh | SP6 (layar tidur) |
+| Layar tidur di mode Sidecar | **tidak** mengakhiri mode (beda dari spec §7.5 langkah 7, yang ditulis sebelum spike) | SP6: sesi exclusive bertahan |

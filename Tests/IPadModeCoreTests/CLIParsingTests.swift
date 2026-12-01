@@ -74,8 +74,8 @@ struct CLIParsingTests {
     @Test func socketTimeouts() {
         // B-9: the way back can take longer than 15 s (settle, the end of a Sidecar session, a 10 s wake window, the
         // main check, the stop or the iPad back as an extra display).
-        #expect(CLIParsing.socketTimeout(for: .normal) == .seconds(40))
-        #expect(CLIParsing.socketTimeout(for: .shutdownForDisable) == .seconds(40))
+        #expect(CLIParsing.socketTimeout(for: .normal) == .seconds(60))
+        #expect(CLIParsing.socketTimeout(for: .shutdownForDisable) == .seconds(60))
         // Sidecar mode: three tries to connect and the waits around them.
         #expect(CLIParsing.socketTimeout(for: .sidecar(confirmSeconds: nil)) == .seconds(90))
         // R18: everything else keeps 15 s.

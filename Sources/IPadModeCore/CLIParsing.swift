@@ -22,14 +22,15 @@ public enum ExitCode: Int32 {
 public enum CLIParsing {
     public static let confirmSecondsRange = 0...600
 
-    /// How long the CLI waits for the daemon's answer to `request` (R18): 15 s, but 40 s for a way back to Normal
+    /// How long the CLI waits for the daemon's answer to `request` (R18): 15 s, but 60 s for a way back to Normal
     /// (B-9), whose worst case is longer: the 1 s settle (R79), the end of an exclusive Sidecar session (5 s), the 10 s
-    /// wake window (A-2), the 2 s main check (B-8), the virtual display's stop (SIGTERM, 2 s, SIGKILL, 1 s, then up to
-    /// 3 s for the display to go) or the iPad coming back as an extra display (8 s). Sidecar mode waits up to 90 s: three
+    /// wake window (A-2), the 2 s main check (B-8), then the virtual display's stop (SIGTERM, 2 s, SIGKILL, 1 s, then up
+    /// to 3 s for the display to go) or the iPad coming back as an extra display (twice: 6 s for steady monitors, 8 s
+    /// to connect, 2 s to check). Sidecar mode waits up to 90 s: three
     /// tries to connect of up to 10 s each, 9 s between them, and the waits around them (Coordinator+Sidecar).
     public static func socketTimeout(for request: IPCRequest) -> Duration {
         switch request {
-        case .normal, .shutdownForDisable: .seconds(40)
+        case .normal, .shutdownForDisable: .seconds(60)
         case .sidecar: .seconds(90)
         case .remote, .status, .resolution: .seconds(15)
         }

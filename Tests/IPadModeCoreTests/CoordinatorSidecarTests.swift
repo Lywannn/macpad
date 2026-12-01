@@ -183,6 +183,50 @@ struct CoordinatorSidecarTests {
         #expect(rig.notifier.notices.last == Messages.backToNormal)
     }
 
+    /// Acceptance 2026-12-01: the iPad came back while the P24 was still waking, the agent found its display the last
+    /// online one and ended it. It now comes back only once every monitor has been lit for 2 s in a row.
+    @Test func theIPadComesBackOnlyOnceTheMonitorsAreSteady() async {
+        let rig = await CoordinatorRig.inSidecar()
+        rig.backend.wakeSteps = [p24ID: [.onlineDark, .missing, .offline, .onlineDark]]
+        let start = rig.clock.elapsed
+        #expect(await rig.coordinator.exitToNormal(.user) == .ok(Messages.backToNormal))
+        #expect(rig.sidecar.session()?.exclusive == false)
+        let connect = rig.backend.calls.lastIndex(of: "sidecar.connect(plain)")
+        #expect(connect != nil)
+        if let connect {
+            let monitors = rig.backend.history[connect].filter { $0.kind == .physical }
+            #expect(monitors.count == 2 && monitors.allSatisfy { $0.isOnline && $0.isActive })
+        }
+        #expect(rig.clock.elapsed - start >= Coordinator.monitorsSteadyFor)
+        // The user is told before the iPad comes back.
+        #expect(rig.notifier.notices.last == Messages.backToNormal)
+    }
+
+    @Test func anIPadSessionTheAgentEndsAtOnceIsTriedOnceMore() async {
+        let rig = await CoordinatorRig.inSidecar()
+        rig.sidecar.dropNextPlain = 1
+        _ = await rig.coordinator.exitToNormal(.user)
+        #expect(rig.backend.calls.filter { $0 == "sidecar.connect(plain)" }.count == 2)
+        #expect(rig.events.names.contains("sidecar.reconnect.dropped"))
+        #expect(rig.sidecar.session()?.exclusive == false)
+
+        let twice = await CoordinatorRig.inSidecar()
+        twice.sidecar.dropNextPlain = 2
+        #expect(await twice.coordinator.exitToNormal(.user) == .ok(Messages.backToNormal))
+        #expect(twice.backend.calls.filter { $0 == "sidecar.connect(plain)" }.count == 2)   // no third try
+        #expect(twice.sidecar.session() == nil)
+        #expect(twice.coordinator.state.phase == .normal)
+    }
+
+    @Test func noSteadyMonitorMeansNoIPadBack() async {
+        let rig = await CoordinatorRig.inSidecar()
+        // The P24 keeps blinking out for longer than the steady wait.
+        rig.backend.wakeSteps = [p24ID: Array(repeating: .missing, count: 400)]
+        #expect(await rig.coordinator.exitToNormal(.user) == .ok(Messages.backToNormal))
+        #expect(!rig.backend.calls.contains("sidecar.connect(plain)"))
+        #expect(rig.events.names.contains("sidecar.reconnect.skipped"))
+    }
+
     @Test func disconnectOnNormalLeavesTheIPadOff() async {
         var config = Config.default
         config.sidecar.disconnectOnNormal = true

@@ -343,6 +343,9 @@ final class FakeSidecar: SidecarController {
     /// Failures for the next connects, in order; a connect with none left succeeds.
     var connectFailures: [SidecarFailure] = []
     var disconnectError: SidecarFailure?
+    /// How many of the next plain sessions the agent ends right after they come up, as it did in acceptance when a
+    /// monitor blinked out meanwhile ("last online display").
+    var dropNextPlain = 0
     /// Closed, it holds `connect` before SidecarCore answers.
     let connectGate = Gate()
     /// The ID the next session's display gets.
@@ -387,6 +390,12 @@ final class FakeSidecar: SidecarController {
             backend.heldOff = held
             backend.displays.append(Fixtures.sidecarDisplay(id, exclusive: true))
         } else {
+            // The agent ends a session whose display would be the last online one (§5.3; acceptance 2026-12-01).
+            let others = backend.displays.contains { $0.isOnline && $0.kind != .sidecar }
+            if !others || dropNextPlain > 0 {
+                dropNextPlain = max(0, dropNextPlain - 1)
+                return
+            }
             let right = backend.displays.filter(\.isOnline).map { $0.origin.x + Int32($0.mode?.widthPoints ?? 0) }.max()
             var display = Fixtures.sidecarDisplay(id, exclusive: false)
             display.origin = Point(x: right ?? 0, y: 0)

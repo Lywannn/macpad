@@ -202,16 +202,19 @@ extension Coordinator {
             if reason != .failure { $0.lastError = nil }   // a rollback keeps the error it rolled back from
         }
         clearOwedExit()
-        // Step 5: the iPad back as an extra display, when that is wanted.
-        await reconnectSidecarIfWanted(reason, mode: attempt.mode, ended: endedSidecar, baseline: baseline)
         let text = notice(for: reason, failure: failure)
         // A-5: a monitor that is there but did not come on is told, and asked for again.
+        let result: CommandResult
         if case .timedOut(lit: true, let notBack) = wake, !notBack.isEmpty {
-            return .ok(monitorsStillOff(notBack, usual: text))
+            result = .ok(monitorsStillOff(notBack, usual: text))
+        } else {
+            clearStillOffRetry()
+            notifier.notice(text)
+            result = .ok(text)
         }
-        clearStillOffRetry()
-        notifier.notice(text)
-        return .ok(text)
+        // Step 5, once the user has been told: the iPad back as an extra display, when that is wanted.
+        await reconnectSidecarIfWanted(reason, mode: attempt.mode, ended: endedSidecar, baseline: baseline)
+        return result
     }
 
     // MARK: Step 2: the monitors come back (A-2)

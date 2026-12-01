@@ -22,6 +22,14 @@ extension Coordinator {
     static let sidecarSettleTimeout: Duration = .seconds(5)
     /// How long the way back waits for the iPad to come back as an extra display (§7.6 step 5).
     static let sidecarReconnectTimeout: Duration = .seconds(8)
+    /// Acceptance (2026-12-01): the agent ends a session whose display is the last online display, and monitors coming
+    /// out of an exclusive session blink offline or out of the listing for 2–4 s (R25). So the iPad comes back only once
+    /// every monitor has been listed lit for this long in a row...
+    static let monitorsSteadyFor: Duration = .seconds(2)
+    /// ...waited for at most this long...
+    static let monitorsSteadyTimeout: Duration = .seconds(6)
+    /// ...and its session is checked this long after it is up, and tried once more if the agent has ended it.
+    static let reconnectCheckDelay: Duration = .seconds(2)
 
     /// Makes the iPad's Sidecar display the only display, through an exclusive Sidecar session. Returns once the
     /// confirmation is showing; `pendingConfirmation` applies its outcome. `confirmSeconds` overrides the config; 0
@@ -178,8 +186,9 @@ extension Coordinator {
 
     /// §7.6 step 5: once Normal is back, the iPad comes back as an extra display, as Sidecar is used most days, when the
     /// mode was ended on purpose and `sidecar.disconnectOnNormal` is off; after a failed enter, only when it was an
-    /// extra display before. Never after a lock, a lost iPad, a confirmation nobody answered, or a restart. Best
-    /// effort: a failure is only logged.
+    /// extra display before. Never after a lock, a lost iPad, a confirmation nobody answered, or a restart. Only once
+    /// the monitors are steady, and tried once more if the agent ends the new session at once. Best effort: a failure
+    /// is only logged.
     func reconnectSidecarIfWanted(_ reason: ExitReason, mode: Mode?, ended: SidecarDevice?, baseline: Snapshot?) async {
         guard mode == .sidecar else { return }
         let wanted: SidecarDevice?
@@ -191,13 +200,43 @@ extension Coordinator {
         case .confirmTimeout, .locked, .targetLost, .startup, .disable: wanted = nil
         }
         guard let device = wanted, sidecar.session() == nil else { return }
-        events.record("sidecar.reconnect", ["reason": reason.rawValue])
-        do {
-            try await sidecar.connect(device, exclusive: false, wired: wantsWired(attempt: 0),
-                                      timeout: Self.sidecarReconnectTimeout)
-        } catch {
-            events.record("sidecar.reconnect.failed", ["error": "\(error)"])
+        let monitors = baseline?.displays.filter { $0.kind == .physical && $0.isOnline }.count ?? 0
+        for attempt in 1...2 {
+            guard await monitorsSteady(atLeast: max(monitors, 1)) else {
+                events.record("sidecar.reconnect.skipped", ["why": "monitorsNotSteady", "attempt": "\(attempt)"])
+                return
+            }
+            events.record("sidecar.reconnect", ["reason": reason.rawValue, "attempt": "\(attempt)"])
+            do {
+                try await sidecar.connect(device, exclusive: false, wired: wantsWired(attempt: 0),
+                                          timeout: Self.sidecarReconnectTimeout)
+            } catch {
+                events.record("sidecar.reconnect.failed", ["error": "\(error)"])
+                return
+            }
+            await wait(until: uptime() + Self.reconnectCheckDelay)
+            if sidecar.session() != nil { return }
+            events.record("sidecar.reconnect.dropped", ["attempt": "\(attempt)"])
         }
+    }
+
+    /// Whether at least `count` physical monitors, and every physical monitor listed, have been online and lit for
+    /// `monitorsSteadyFor` in a row, within `monitorsSteadyTimeout`. The main thread stays free.
+    private func monitorsSteady(atLeast count: Int) async -> Bool {
+        let start = uptime()
+        var since: Duration?
+        while uptime() - start < Self.monitorsSteadyTimeout {
+            let monitors = ((try? backend.listDisplays()) ?? []).filter { $0.kind == .physical }
+            if monitors.count >= count, monitors.allSatisfy({ $0.isOnline && $0.isActive }) {
+                let lit = since ?? uptime()
+                since = lit
+                if uptime() - lit >= Self.monitorsSteadyFor { return true }
+            } else {
+                since = nil
+            }
+            await wait(until: uptime() + Self.pollInterval)
+        }
+        return false
     }
 
     /// An exclusive session that came up after the return to Normal that cut into its enter had finished: that return

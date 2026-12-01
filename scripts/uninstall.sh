@@ -77,5 +77,5 @@ if [ "${PURGE}" -eq 1 ]; then
   act rm -rf "${LOGS}"
 fi
 
-say "Dock items were left in place; remove 'iPad Remote' and 'Layar Normal' from the Dock by hand."
+say "Dock items were left in place; remove 'iPad Remote', 'iPad Sidecar' and 'Layar Normal' from the Dock by hand."
 say "done"

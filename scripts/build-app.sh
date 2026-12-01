@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds iPadMode.app and the two Dock applets into an APFS stage directory (never under build/ on the exFAT
+# Builds iPadMode.app and the three Dock applets into an APFS stage directory (never under build/ on the exFAT
 # volume: codesign rejects AppleDouble ._* files). Prints nothing on stdout except progress lines.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGE="${HOME}/Library/Caches/ipadmode-build/stage"
 INSTALLED_CLI="${HOME}/Applications/iPadMode/iPadMode.app/Contents/MacOS/ipadmode"
-APPLETS=("iPad Remote:ipad.landscape:2f6fed" "Layar Normal:display.2:2e8b57")
+APPLETS=("iPad Remote:ipad.landscape:2f6fed" "iPad Sidecar:macbook.and.ipad:8e44ad" "Layar Normal:display.2:2e8b57")
 
 echo "build-app: stage directory ${STAGE}"
 rm -rf "${STAGE}"

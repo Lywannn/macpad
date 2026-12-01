@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs ipadmode for the current user. Flags: --dry-run (change nothing), --dock (append the two applets to the Dock).
+# Installs ipadmode for the current user. Flags: --dry-run (change nothing), --dock (append the three applets to the Dock).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -56,7 +56,7 @@ check_phase
 # 2. Build into the APFS stage directory.
 say "building (stage ${STAGE})"
 bash "${ROOT}/scripts/build-app.sh"
-for item in "iPadMode.app" "iPad Remote.app" "Layar Normal.app"; do
+for item in "iPadMode.app" "iPad Remote.app" "iPad Sidecar.app" "Layar Normal.app"; do
   [ -d "${STAGE}/${item}" ] || { echo "install: missing ${STAGE}/${item}" >&2; exit 2; }
 done
 
@@ -117,7 +117,7 @@ fi
 act mkdir -p "${HOME}/Applications"
 act rm -rf "${DEST_TMP}"
 act mkdir -p "${DEST_TMP}"
-for item in "iPadMode.app" "iPad Remote.app" "Layar Normal.app"; do
+for item in "iPadMode.app" "iPad Remote.app" "iPad Sidecar.app" "Layar Normal.app"; do
   act ditto "${STAGE}/${item}" "${DEST_TMP}/${item}"
 done
 act rm -rf "${DEST}.old"
@@ -181,7 +181,7 @@ fi
 if [ "${DOCK}" -eq 1 ]; then
   changed=0
   dock_dump="$(defaults read com.apple.dock persistent-apps 2>/dev/null || true)"
-  for name in "iPad Remote" "Layar Normal"; do
+  for name in "iPad Remote" "iPad Sidecar" "Layar Normal"; do
     url="file://$(printf '%s' "${DEST}/${name}.app/" | sed -e 's/ /%20/g')"
     case "${dock_dump}" in
       *"${url}"*) say "Dock already has ${name}"; continue ;;

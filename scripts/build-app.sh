@@ -6,7 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGE="${HOME}/Library/Caches/ipadmode-build/stage"
 INSTALLED_CLI="${HOME}/Applications/iPadMode/iPadMode.app/Contents/MacOS/ipadmode"
-APPLETS=("iPad Remote:ipad.landscape:2f6fed" "iPad Sidecar:macbook.and.ipad:8e44ad" "Layar Normal:display.2:2e8b57")
+# name:icon style (see scripts/make-icons.swift)
+APPLETS=("iPad Remote:remote" "iPad Sidecar:sidecar" "Layar Normal:normal")
 
 echo "build-app: stage directory ${STAGE}"
 rm -rf "${STAGE}"
@@ -54,7 +55,7 @@ esc_sed() { printf '%s' "$1" | sed -e 's/[\\|&]/\\&/g'; }
 as_path="$(printf '%s' "${INSTALLED_CLI}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 
 for entry in "${APPLETS[@]}"; do
-  name="${entry%%:*}"; rest="${entry#*:}"; symbol="${rest%%:*}"; color="${rest##*:}"
+  name="${entry%%:*}"; style="${entry#*:}"
   src="${STAGE}/${name}.applescript"
   sed -e "s|__IPADMODE_CLI__|$(esc_sed "${as_path}")|g" "${ROOT}/applets/${name}.applescript" > "${src}"
   echo "build-app: osacompile ${name}"
@@ -63,7 +64,7 @@ for entry in "${APPLETS[@]}"; do
   rm -f "${STAGE}/${name}.app/Contents/Resources/Assets.car"
   plutil -remove CFBundleIconName "${STAGE}/${name}.app/Contents/Info.plist" 2>/dev/null || true
   iconset="${STAGE}/${name}.iconset"
-  swift "${ROOT}/scripts/make-icons.swift" "${symbol}" "${iconset}" "${color}"
+  swift "${ROOT}/scripts/make-icons.swift" "${style}" "${iconset}"
   iconutil -c icns -o "${STAGE}/${name}.app/Contents/Resources/applet.icns" "${iconset}"
   rm -rf "${iconset}"
   codesign --force --sign - "${STAGE}/${name}.app"
